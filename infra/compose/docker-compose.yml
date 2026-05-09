@@ -1,0 +1,120 @@
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/app/Dockerfile
+    command: >-
+      sh -c "uv run alembic upgrade head &&
+      uv run python -m fastapi run src/app/main.py --host 0.0.0.0 --port 8000"
+    env_file: ../../.env.example
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "from urllib.request import urlopen;
+          urlopen('http://127.0.0.1:8000/ready', timeout=2)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/app/Dockerfile
+    command: >-
+      uv run python -m celery
+      -A app.infrastructure.tasks.celery_app.celery_app
+      worker --loglevel=INFO --pool=solo
+    env_file: ../../.env.example
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build:
+      context: ../..
+      dockerfile: infra/docker/app/Dockerfile
+    command: uv run python -m celery -A app.infrastructure.tasks.celery_app.celery_app beat --loglevel=INFO
+    env_file: ../../.env.example
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: textmood
+      POSTGRES_USER: textmood
+      POSTGRES_PASSWORD: textmood
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U textmood -d textmood"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../monitoring/grafana/textmood-overview.json:/var/lib/grafana/dashboards/textmood-overview.json:ro
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+  streamlit:
+    build:
+      context: ../..
+      dockerfile: infra/docker/app/Dockerfile
+    command: >-
+      uv run python -m streamlit run scripts/dashboards/streamlit_dashboard.py
+      --server.address 0.0.0.0
+      --server.port 8501
+    env_file: ../../.env.example
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  grafana_data:

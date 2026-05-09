@@ -1,0 +1,12 @@
+models:
+  text_mood:
+    product_name: TextMood Analytics
+    model_class: app.infrastructure.ml.text_mood.classifier.TextMoodClassifier
+    version: 0.2.0
+    task_type: customer_message_mood_routing
+    modes:
+      basic:
+        cost: 2
+      standard:
+        cost: 5
+    labels: [normal_queue, review, priority_support, moderation_required]

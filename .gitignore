@@ -1,0 +1,15 @@
+.env
+.venv
+__pycache__/
+*.py[cod]
+.DS_Store
+.ai-factory.json
+.codex
+.agents
+.idea
+output
+artifacts
+.playwright-cli
+.jbeval
+docs
+.mcp.json
